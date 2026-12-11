@@ -1,0 +1,7 @@
+# Simulated Python deps with copyleft licenses (scan test)
+PyMuPDF==1.23.8              # AGPL-3.0
+mysql-connector-python==8.0.33  # GPL-2.0
+PyQt5==5.15.9                # GPL-3.0
+python-gnupg==0.5.1          # BSD (control - permissive)
+chardet==3.0.4               # LGPL-2.1
+paramiko==2.12.0             # LGPL-2.1
