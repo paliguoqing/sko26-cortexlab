@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emit values from config/config.yaml for the shell scripts.
+"""Emit values from config/config.yaml for the shell scripts...
 
 The YAML config is read from stdin (so the shell opens the file and we never
 pass a filesystem path into Python -- native Windows interpreters can't resolve
