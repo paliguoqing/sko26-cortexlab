@@ -1,0 +1,68 @@
+name: CI
+
+# Lint and validate the lab: CloudFormation templates, shell scripts and the
+# runbook app. Manual only while the lab is being rebuilt for SKO26.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cfn-lint:
+    name: CloudFormation lint
+    if: ${{ vars.CI_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install cfn-lint
+        run: python -m pip install --upgrade cfn-lint pyyaml
+
+      - name: Lint templates
+        run: cfn-lint --config-file tests/cfn-lint.yaml
+
+      - name: Validate stack config
+        run: |
+          python scripts/config.py region < config/config.yaml
+          python scripts/config.py stacks < config/config.yaml
+
+  shellcheck:
+    name: ShellCheck
+    if: ${{ vars.CI_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run shellcheck
+        run: shellcheck --severity=warning scripts/*.sh
+
+  runbook-app:
+    name: Runbook app
+    if: ${{ vars.CI_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - run: npm ci
+      - name: Smoke test
+        run: |
+          node server.js &
+          sleep 3
+          curl --fail --silent http://localhost:3000/ > /dev/null

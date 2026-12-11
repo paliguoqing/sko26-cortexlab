@@ -1,0 +1,38 @@
+# AWS CodeBuild spec: validates templates and stages lab assets to S3.
+version: 0.2
+
+env:
+  variables:
+    AWS_REGION: ap-southeast-2
+  parameter-store:
+    TRANSFER_BUCKET: /cortexlab/transfer-bucket-name
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+      nodejs: 22
+    commands:
+      - pip install --quiet cfn-lint pyyaml
+  pre_build:
+    commands:
+      - scripts/validate.sh
+      - (cd app && npm ci)
+  build:
+    commands:
+      - echo "Staging lab assets to s3://${TRANSFER_BUCKET}/lab-assets/"
+      - aws s3 sync k8s/     "s3://${TRANSFER_BUCKET}/lab-assets/k8s/"     --delete
+      - aws s3 sync config/  "s3://${TRANSFER_BUCKET}/lab-assets/config/"  --delete
+      - aws s3 sync scripts/ "s3://${TRANSFER_BUCKET}/lab-assets/scripts/" --delete
+
+artifacts:
+  files:
+    - templates/**/*
+    - parameters/**/*
+    - config/config.yaml
+  name: cortexlab-templates-$CODEBUILD_RESOLVED_SOURCE_VERSION
+
+cache:
+  paths:
+    - /root/.cache/pip/**/*
+    - app/node_modules/**/*
