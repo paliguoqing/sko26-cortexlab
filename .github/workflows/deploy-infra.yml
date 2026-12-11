@@ -1,0 +1,72 @@
+name: Deploy infrastructure
+
+# Deploys the CloudFormation stacks listed in config/config.yaml.
+# Part 1 = every stack except EKS; part 2 = EKS (~15 min).
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: "Which part to deploy"
+        type: choice
+        options: [part1, part2, all]
+        default: part1
+      stack:
+        description: "Single stack to deploy (optional, part1 only)"
+        type: string
+        required: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-2
+
+jobs:
+  validate:
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install cfn-lint pyyaml
+      - run: scripts/validate.sh
+
+  part1:
+    needs: validate
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && inputs.part != 'part2' }}
+    runs-on: ubuntu-latest
+    environment: lab
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: python -m pip install pyyaml
+      - name: Deploy part 1
+        run: scripts/deploy-part1.sh ${{ inputs.stack }}
+
+  part2:
+    needs: [validate, part1]
+    if: ${{ always() && vars.DEPLOY_ENABLED == 'true' && inputs.part != 'part1' && needs.validate.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: lab
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - run: python -m pip install pyyaml
+      - name: Deploy part 2 (EKS)
+        run: scripts/deploy-part2.sh

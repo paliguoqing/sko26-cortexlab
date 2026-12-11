@@ -1,0 +1,39 @@
+name: Teardown lab
+
+# Deletes every lab stack in reverse order. Requires typing the stack prefix
+# to confirm, so it can't be triggered by accident.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type the stack prefix (e.g. sko26-grp13-cortexlab) to confirm"
+        type: string
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  teardown:
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    environment: lab
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check confirmation
+        run: |
+          expected="$(python3 -c 'import yaml,sys; print(yaml.safe_load(sys.stdin)["stackPrefix"])' < config/config.yaml)"
+          if [[ "${{ inputs.confirm }}" != "$expected" ]]; then
+            echo "::error::Confirmation '${{ inputs.confirm }}' does not match stack prefix '$expected'"
+            exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-southeast-2
+
+      - run: scripts/delete.sh

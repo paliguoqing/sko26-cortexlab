@@ -1,0 +1,86 @@
+# GitLab mirror pipeline for the Cortex lab.
+stages:
+  - lint
+  - test
+  - deploy
+
+variables:
+  AWS_REGION: ap-southeast-2
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+default:
+  interruptible: true
+
+cache:
+  key: "$CI_COMMIT_REF_SLUG"
+  paths:
+    - .cache/pip
+    - app/node_modules
+
+cfn-lint:
+  stage: lint
+  image: python:3.12-slim
+  script:
+    - pip install cfn-lint pyyaml
+    - cfn-lint --config-file tests/cfn-lint.yaml
+  rules:
+    - changes:
+        - templates/**/*
+        - parameters/**/*
+        - tests/cfn-lint.yaml
+
+shellcheck:
+  stage: lint
+  image: koalaman/shellcheck-alpine:stable
+  script:
+    - shellcheck --severity=warning scripts/*.sh
+
+k8s-validate:
+  stage: lint
+  image:
+    name: ghcr.io/yannh/kubeconform:latest-alpine
+    entrypoint: [""]
+  script:
+    - /kubeconform -summary -strict k8s/
+
+runbook-app:
+  stage: test
+  image: node:22-alpine
+  before_script:
+    - cd app
+    - npm ci
+  script:
+    - node server.js &
+    - sleep 3
+    - wget -q -O /dev/null http://localhost:3000/
+
+deploy-part1:
+  stage: deploy
+  image: amazon/aws-cli:2.17.0
+  id_tokens:
+    AWS_OIDC_TOKEN:
+      aud: https://gitlab.com
+  before_script:
+    - yum install -y python3-pip >/dev/null && pip3 install pyyaml
+  script:
+    - scripts/deploy-part1.sh
+  environment:
+    name: lab
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+
+deploy-part2:
+  stage: deploy
+  image: amazon/aws-cli:2.17.0
+  needs: [deploy-part1]
+  timeout: 45m
+  before_script:
+    - yum install -y python3-pip >/dev/null && pip3 install pyyaml
+  script:
+    - scripts/deploy-part2.sh
+  environment:
+    name: lab
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
